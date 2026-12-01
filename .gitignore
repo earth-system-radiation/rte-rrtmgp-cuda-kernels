@@ -1,0 +1,5 @@
+# Build trees
+/build*/
+# Local checkouts or links used as source of rte-rrtmgp
+/rte-rrtmgp
+/rte-rrtmgp-cpp

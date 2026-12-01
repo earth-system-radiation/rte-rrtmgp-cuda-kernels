@@ -1,62 +1,71 @@
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "trigger"
+    - if: $CI_PIPELINE_SOURCE == "web"
 
 include:
   - project: 'anw_dienste/ci-templates'
     file: '.slurm-ci.yml'
-  - local: '.gitlab/common.yml'
 
-variables:
-  SCHEDULER_PARAMETERS: >-
-    --account=mh0287
-    --time=05:00
-    ${EXTRA_SCHEDULER_PARAMETERS}
-  EXTRA_SCHEDULER_PARAMETERS:
-
-.gpu:
-  extends: .default
+.scheduler-levante-gpu:
+  extends: .default  # from anw_dienste/ci-templates/.slurm-ci.yml
   variables:
-    EXTRA_SCHEDULER_PARAMETERS: >-
+    NTASKS: 8
+    SCHEDULER_PARAMETERS: >-
+      --account=mh0287
       --partition=gpu
       --gpus=1
+      --time=15:00
+      --ntasks=${NTASKS}
+      --nodes=1
+    # Levante runners fetch from scratch each time:
+    GIT_DEPTH: 1
 
-.nvhpc:
+# Build rte-rrtmgp with its own CMake in RTE_KERNEL_MODE=extern, with the CUDA
+# kernels of this repository plugged in, and run the complete rte-rrtmgp test
+# suite against them.
+.build-and-test-levante:
   variables:
-    # Core variables:
-    CUDACXX: nvcc
-    # Flags used in building Icon 
-    CUDAFLAGS: -Xptxas -O3 -DNDEBUG -DRTE_RRTMGP_GPU_MEMPOOL_CUDA
-
-.common-levante:
-  extends: .common
-  variables:
-    PYHOME: /sw/spack-levante/mambaforge-22.9.0-2-Linux-x86_64-kptncg
+    # rte-rrtmgp revision to test against (keep in sync with README.md):
+    RTE_RRTMGP_REPO: https://github.com/earth-system-radiation/rte-rrtmgp.git
+    RTE_RRTMGP_REV: c12cc1976dadd6047ad99d84ec2cd0b2c0d6ce1e
+    RTE_ENABLE_SP: "OFF"
+    NVHPC_ROOT: /sw/spack-levante/nvhpc-24.9-p7iohv/Linux_x86_64/24.9
+    FC: ${NVHPC_ROOT}/compilers/bin/nvfortran
+    CUDACXX: ${NVHPC_ROOT}/cuda/12.6/bin/nvcc
+    NetCDF_Fortran_ROOT: /sw/spack-levante/netcdf-fortran-4.6.1-4wu5wt
+    # Compiler flags used for the ICON model:
+    FFLAGS: -g -O2 -Mrecursive -Mallocatable=03 -Mstack_arrays -Minfo=accel,inline -acc=gpu,verystrict -gpu=cc80,cuda12.6
+    CUDAARCHS: "80"
+    Python3_ROOT_DIR: /sw/spack-levante/mambaforge-22.9.0-2-Linux-x86_64-kptncg
     # Suppress an irrelevant but annoying error message:
-    PROJ_LIB: ${PYHOME}/share/proj
-    # Make variables:
+    PROJ_LIB: ${Python3_ROOT_DIR}/share/proj
+    CMAKE_BUILD_PARALLEL_LEVEL: ${NTASKS}
+    CTEST_PARALLEL_LEVEL: ${NTASKS}
+    CTEST_OUTPUT_ON_FAILURE: 1
   before_script:
     - module purge
     - module load git
-    - module load nvhpc/24.7-gcc-11.2.0
-    # Extend the existing environment variables:
-    - export PATH="${PYHOME}/bin:${PATH}"
-    - export LD_LIBRARY_PATH="${NFHOME}/lib:${NCHOME}/lib:${LD_LIBRARY_PATH-}"
     # Some tests require a large stack:
     - ulimit -s unlimited
+  script:
+    - git clone --filter=blob:none ${RTE_RRTMGP_REPO} rte-rrtmgp
+    - git -C rte-rrtmgp checkout ${RTE_RRTMGP_REV}
+    - >
+      cmake -S rte-rrtmgp -B build
+      -DCMAKE_PROJECT_rte-rrtmgp_INCLUDE=${CI_PROJECT_DIR}/cmake/rte-rrtmgp-cuda-kernels.cmake
+      -DCMAKE_BUILD_TYPE=None
+      -DRTE_ENABLE_SP=${RTE_ENABLE_SP}
+      -DRTE_BUILD_TESTING=ON
+    - cmake --build build
+    - ctest --test-dir build
 
-.nvhpc-gpu-openacc:
+nvhpc-gpu-cuda-DP:
   extends:
-    - .gpu
-    - .nvhpc
-    - .common-levante
+    - .scheduler-levante-gpu
+    - .build-and-test-levante
 
-nvhpc-gpu-cuda-DP: 
-  extends:
-    - .dp
-    - .nvhpc-gpu-openacc
-
-nvhpc-gpu-cuda-SP: 
-  extends:
-    - .sp
-    - .nvhpc-gpu-openacc
+nvhpc-gpu-cuda-SP:
+  extends: nvhpc-gpu-cuda-DP
+  variables:
+    RTE_ENABLE_SP: "ON"
