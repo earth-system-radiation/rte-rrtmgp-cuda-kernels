@@ -5,6 +5,8 @@ kernel API. rte-rrtmgp is built with its own CMake in `RTE_KERNEL_MODE=extern`, 
 these kernels are plugged in, so the Fortran frontend, examples and tests run
 unchanged on top of them.
 
+**Just want to use them?** See [USAGE.md](USAGE.md).
+
 All 45 bind(C) routines of `rte/kernels/api` and `rrtmgp/kernels/api` are
 implemented, plus the two plain Fortran externals of the API
 (`get_layer_number`, `interp_tlev_from_tlay`).
@@ -95,16 +97,8 @@ OpenACC and without it.
 
 ## Performance
 
-All-sky example, 4096 columns × 72 layers, double precision, fastest of 10
-iterations on an RTX A4500. This consumer-class GPU is slow at double precision;
-on A100/H100 the balance between computation and memory traffic differs.
-
-|                             | CUDA kernels | rte-rrtmgp accel (OpenACC) |
-|-----------------------------|-------------:|---------------------------:|
-| longwave (256 g-points)     |      62 ms   |      67 ms                 |
-| shortwave (224 g-points)    |      68 ms   |     119 ms                 |
-
-Host–device transfers are identical to the accel build: data stays on the GPU.
+See the benchmark table in [USAGE.md](USAGE.md#performance). Host–device
+transfers are identical to rte-rrtmgp's OpenACC build: data stays on the GPU.
 
 ## Source layout
 
